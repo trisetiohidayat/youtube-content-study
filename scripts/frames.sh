@@ -3,7 +3,7 @@
 # Frames are named by their timestamp so they align with the transcript/chapters.
 #
 # Usage:
-#   frames.sh <url> [N]              interval mode: N frames spread evenly (default 24)
+#   frames.sh <url> [N]              interval mode: N frames spread evenly (default 4)
 #   frames.sh <url> scene [thresh]   scene mode: a frame on every visual change
 #                                    thresh 0..1, lower = more sensitive (default 0.3)
 #
@@ -13,22 +13,26 @@
 set -euo pipefail
 
 URL="${1:?usage: frames.sh <url> [N | scene [thresh]]}"
-MODE="${2:-24}"
-OUTDIR="${4:-$HOME/.cache/yt-content}"
-
-ID="$(yt-dlp --no-warnings --print id "$URL" | head -1)"
-DUR="$(yt-dlp --no-warnings --print duration "$URL" | head -1)"
-WORK="$OUTDIR/$ID"
-FR="$WORK/frames"
+MODE="${2:-4}"
+. "$(dirname "$0")/lib.sh"
+resolve_study_dir "$URL" "${4:-}"   # mengisi ID, DUR, DIR (folder yang sama dengan extract.sh)
+WORK="$DIR/raw"
+FR="$DIR/frames"
 mkdir -p "$FR"
 rm -f "$FR"/t_*.png "$FR"/seq_*.png "$FR"/scene_*.png "$FR"/info.log
 
 # Low-res download (≤480p) — enough for visual understanding, small + fast.
 VID="$WORK/$ID.video.mp4"
 if [ ! -f "$VID" ]; then
-  yt-dlp --no-warnings -f "bv*[height<=480]+ba/b[height<=480]/best" \
-    --merge-output-format mp4 \
-    -o "$WORK/$ID.video.%(ext)s" "$URL" >/dev/null
+  # YouTube throttles with transient 403/429; a retry minutes later usually works.
+  for try in 1 2 3; do
+    yt-dlp --ignore-config --no-playlist --no-warnings -f "bv[height<=480][ext=mp4]/bv[height<=480]/b[height<=480]" \
+      --merge-output-format mp4 \
+      -o "$WORK/$ID.video.%(ext)s" -- "$URL" >/dev/null && break
+    [ "$try" = 3 ] && { echo "ERROR: video download failed 3x — YouTube is throttling this IP; wait a few minutes and rerun" >&2; exit 1; }
+    echo "WARN: video download failed (try $try/3), retry in $((try*30))s" >&2
+    sleep $((try*30))
+  done
   [ -f "$VID" ] || VID="$(ls "$WORK/$ID.video".* 2>/dev/null | head -1)"
 fi
 

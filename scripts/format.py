@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Turn yt-dlp info.json + optional .vtt into one clean markdown study sheet.
-Usage: format.py <info.json> [subtitles.vtt]
+Usage: format.py <info.json> [subtitles.vtt] [transcript_out.md]
+Lembar studi ke stdout; argumen ke-3 (opsional) menyimpan transkrip bersih sebagai berkas terpisah.
 ponytail: stdlib only (json/re/sys). No webvtt lib — vtt cue stripping is ~15 lines.
 """
 import json
@@ -19,7 +20,7 @@ def fmt_date(s):
 
 
 def fmt_dur(sec):
-    if not sec:
+    if sec is None:
         return "?"
     sec = int(sec)
     h, m, s = sec // 3600, (sec % 3600) // 60, sec % 60
@@ -55,6 +56,7 @@ def parse_vtt(path):
 def main():
     info_path = sys.argv[1]
     vtt_path = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] else None
+    transcript_out = sys.argv[3] if len(sys.argv) > 3 else None  # artefak transkrip yang berdiri sendiri
 
     with open(info_path, encoding="utf-8") as f:
         d = json.load(f)
@@ -80,13 +82,16 @@ def main():
         print()
 
     print("## Description\n")
-    print(d.get("description", "").strip() or "_(none)_")
+    print((d.get("description") or "").strip() or "_(none)_")
     print()
 
     print("## Transcript / Narration\n")
     if vtt_path:
         txt = parse_vtt(vtt_path)
         print(txt if txt else "_(subtitle file empty)_")
+        if txt and transcript_out:
+            with open(transcript_out, "w", encoding="utf-8") as f:
+                f.write(f"# Transcript — {title}\n\n{txt}\n")
     else:
         print("_(no subtitles available — manual or auto-generated captions not found)_")
     print()
